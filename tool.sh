@@ -30,6 +30,9 @@ function main(){
 	"build")
 		build $2
 		;;
+	"docker-build")
+		docker-build $2
+		;;
 	"restore")
 		restore_config $2
 		;;
@@ -165,6 +168,12 @@ function restore_config(){
 	make defconfig
 }
 
+function docker_restore_config(){
+	echo "restore $1 config"
+	cp $1 .config
+	make defconfig
+}
+
 function save_config(){
 	echo "save $1 config"
 	./scripts/diffconfig.sh > ./configs/$1
@@ -173,7 +182,13 @@ function save_config(){
 function build(){
 	feed
 	restore_config $1
-	make defconfig
+	make download -j8
+	time make -j$(($(nproc) + 1))  || make -j1 V=s
+}
+
+function docker-build(){
+	feed
+	docker_restore_config $1
 	make download -j8
 	time make -j$(($(nproc) + 1))  || make -j1 V=s
 }
