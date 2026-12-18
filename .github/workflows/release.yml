@@ -16,7 +16,7 @@ jobs:
       tag: ${{ steps.rel.outputs.tag }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       - name: Run release script
         run: |
@@ -84,7 +84,7 @@ jobs:
       - name: Delay 60s
         run: sleep 60
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
         
