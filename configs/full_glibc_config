@@ -546,6 +546,7 @@ CONFIG_PACKAGE_openssh-keygen=y
 CONFIG_PACKAGE_openssh-sftp-server=y
 CONFIG_PACKAGE_openssl-util=y
 CONFIG_PACKAGE_oxidns=y
+CONFIG_PACKAGE_oxidns-webui=y
 CONFIG_PACKAGE_procps-ng=y
 CONFIG_PACKAGE_procps-ng-slabtop=y
 CONFIG_PACKAGE_procps-ng-watch=y
