@@ -111,7 +111,7 @@ jobs:
           df -h  
 
       - name: Restore ccache
-        uses: actions/cache/restore@v5
+        uses: actions/cache/restore@v6
         with:
           path: /home/runner/work/immortalwrt/immortalwrt/.ccache
           key: openwrt-ccache-${{ runner.os }}-${{ github.run_id }}
@@ -131,7 +131,7 @@ jobs:
           make -j$(nproc) || make -j1 V=s
 
       - name: Save ccache
-        uses: actions/cache/save@v5
+        uses: actions/cache/save@v6
         with:
           path: /home/runner/work/immortalwrt/immortalwrt/.ccache
           key: openwrt-ccache-${{ runner.os }}-${{ github.run_id }}
