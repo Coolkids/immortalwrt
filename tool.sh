@@ -187,7 +187,7 @@ feed() {
 
 restore_config() {
     local config_name="$1"
-    local use_docker="$2"
+    local use_docker="${2:-false}"
     local config_path
 
     if [[ "$use_docker" == "true" ]]; then
@@ -240,6 +240,19 @@ configure_ccache() {
 }
 
 run_make_build() {
+    log "Downloading sources (jobs: $DOWNLOAD_JOBS)"
+    make download -j"$DOWNLOAD_JOBS"
+
+    log "Starting build (jobs: $BUILD_JOBS)"
+    if make -j"$BUILD_JOBS"; then
+        log "Build completed"
+    else
+        log "Parallel build failed; retrying with verbose single-job output"
+        make -j1 V=s
+    fi
+}
+
+build() {
     local config_name="$1"
     local use_ccache="$2"
     local use_docker="$3"
