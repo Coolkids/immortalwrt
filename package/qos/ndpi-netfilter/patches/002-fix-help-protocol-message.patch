@@ -1,8 +1,8 @@
 diff --git forkSrcPrefix/ndpi-netfilter/ipt/libxt_ndpi.c forkDstPrefix/ndpi-netfilter/ipt/libxt_ndpi.c
-index 17c8412a67c24ff092b45b2f5823a0525b054935..9e4ab20417eda2e16dd98de067947ffa90933a82 100644
+index 899912ea8b4c15fa2601f132e50511d14712b5d2..5a642f6b0fcdd8d0320389463fdf41cfd1518463 100644
 --- forkSrcPrefix/ndpi-netfilter/ipt/libxt_ndpi.c
 +++ forkDstPrefix/ndpi-netfilter/ipt/libxt_ndpi.c
-@@ -640,9 +640,21 @@ static int cmp_pname(const void *p1, const void *p2) {
+@@ -646,9 +646,21 @@ static int cmp_pname(const void *p1, const void *p2) {
  	return 0;
  }
  
@@ -24,7 +24,7 @@ index 17c8412a67c24ff092b45b2f5823a0525b054935..9e4ab20417eda2e16dd98de067947ffa
  	char *pn[NDPI_MAX_NUM_STATIC_BITMAP+1];
  
  	load_kernel_proto();
-@@ -665,6 +677,12 @@ static int ndpi_print_prot_list(int cond, char *msg) {
+@@ -671,6 +683,12 @@ static int ndpi_print_prot_list(int cond, char *msg) {
  		puts(msg);
  	qsort(&pn[0],NDPI_MAX_NUM_STATIC_BITMAP,sizeof(pn[0]),cmp_pname);
  
@@ -37,7 +37,7 @@ index 17c8412a67c24ff092b45b2f5823a0525b054935..9e4ab20417eda2e16dd98de067947ffa
          for (i = 0,c = 0,l=0; i < NDPI_MAX_NUM_STATIC_BITMAP; i++) {
  	    if(!pn[i]) break;
  	    l += snprintf(&line[l],sizeof(line)-1-l,"%-20s ", pn[i]);
-@@ -676,6 +694,7 @@ static int ndpi_print_prot_list(int cond, char *msg) {
+@@ -682,6 +700,7 @@ static int ndpi_print_prot_list(int cond, char *msg) {
  	    }
  	}
  	if(c > 0) printf("%s\n",line);
