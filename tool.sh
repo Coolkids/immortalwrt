@@ -216,13 +216,13 @@ configure_ccache() {
         if [[ "$use_docker" == "true" ]]; then
             cache_dir="$SCRIPT_DIR/.ccache"
             mkdir -p -- "$cache_dir"
-            export CCACHE_DIR="$cache_dir"
-            set_config_value "CONFIG_CCACHE_DIR" "\"$cache_dir\"" .config
         else
             # Preserve ccache's default/configured cache directory.
-            unset CCACHE_DIR
-            sed -i '/^CONFIG_CCACHE_DIR=/d' .config
+            cache_dir="~/.cache/ccache"
         fi
+
+        export CCACHE_DIR="$cache_dir"
+        set_config_value "CONFIG_CCACHE_DIR" "\"$cache_dir\"" .config
 
         export CCACHE_MAXSIZE
         export CCACHE_COMPRESS=true
