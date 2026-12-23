@@ -218,10 +218,9 @@ configure_ccache() {
             mkdir -p -- "$cache_dir"
         else
             # Preserve ccache's default/configured cache directory.
-            cache_dir="~/.cache/ccache"
+            cache_dir="$HOME/.cache/ccache"
         fi
 
-        export CCACHE_DIR="$cache_dir"
         set_config_value "CONFIG_CCACHE_DIR" "\"$cache_dir\"" .config
 
         export CCACHE_MAXSIZE
