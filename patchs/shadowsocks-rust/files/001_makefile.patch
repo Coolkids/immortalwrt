@@ -1,0 +1,30 @@
+--- Makefile	2026-12-24 01:01:10.419447628 +0000
++++ Makefile	2026-12-24 01:02:04.989390956 +0000
+@@ -21,15 +21,10 @@
+ 
+ RUST_PKG_FEATURES:=local-redir
+ 
+-ifneq ($(wildcard $(INCLUDE_DIR)/rust-package.mk),)
+-  RUST_MK_DIR:=$(INCLUDE_DIR)
+-else
+-  RUST_MK_DIR:=$(TOPDIR)/feeds/packages/lang/rust
+-  PKG_BUILD_DEPENDS+=rust/host
+-endif
+-
+ include $(INCLUDE_DIR)/package.mk
+-include $(RUST_MK_DIR)/rust-package.mk
++include $(INCLUDE_DIR)/rust-package.mk
++
++CARGO_PKG_ARGS:=
+ 
+ define Package/shadowsocks-rust/Default
+   define Package/shadowsocks-rust-$(1)
+@@ -38,7 +33,7 @@
+     SUBMENU:=Web Servers/Proxies
+     TITLE:=shadowsocks-rust $(1)
+     URL:=https://github.com/shadowsocks/shadowsocks-rust
+-    DEPENDS:=$$(RUST_ARCH_DEPENDS)
++    DEPENDS:=$$(RUST_PKG_DEPENDS)
+   endef
+ 
+   define Package/shadowsocks-rust-$(1)/install

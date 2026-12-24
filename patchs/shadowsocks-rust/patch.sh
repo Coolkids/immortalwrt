@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
 
 cd "$PROJECT_ROOT/feeds/custom/openwrt-passwall-packages/shadowsocks-rust/"
-rm Makefile
-cp "$PATCH_DIR/files/Makefile" .
+git apply "$PATCH_DIR/files/001_makefile.patch"
