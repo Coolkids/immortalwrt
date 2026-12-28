@@ -6,6 +6,8 @@ on:
       - '.github/workflows/**'
       - 'scripts/ci/**'
       - 'configs/**'
+      - 'rules.mk'
+      - 'include/feeds.mk'
   workflow_dispatch:
 
 permissions:
@@ -23,6 +25,6 @@ jobs:
       - name: Verify variant isolation, signing and release checksums
         run: |
           docker run --rm -v "$GITHUB_WORKSPACE:/workspace:ro" -w /workspace alpine:3.24 \
-            sh -ec 'apk add --no-cache python3 openssl
+            sh -ec 'apk add --no-cache python3 openssl make bash
               apk --version
               PYTHONDONTWRITEBYTECODE=1 APK_BIN=/sbin/apk python3 -m unittest discover -s scripts/ci -v'
