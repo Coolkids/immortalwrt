@@ -5,7 +5,9 @@ Run with APK_BIN=/path/to/apk python3 -m unittest discover -s scripts/ci -v.
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -17,6 +19,34 @@ COMMIT = "a" * 40
 URL = "https://coolkids.github.io/immortalwrt"
 RUN = "https://github.com/Coolkids/immortalwrt/actions/runs/1"
 IMAGE = "immortalwrt-x86-64-generic-erofs-combined.img.gz"
+
+
+class OutputLayoutTests(unittest.TestCase):
+    def test_paths_agree_with_actual_build_rules(self):
+        # Evaluate the repository's rules.mk directly with x86/64 config
+        # variables. No OpenWrt toolchain or package build is required.
+        source = Path(__file__).resolve().parents[2]
+        makefile = (
+            f"TOPDIR:={source}\n"
+            "include $(TOPDIR)/rules.mk\n"
+            "paths:\n"
+            '\t@printf "%s\\n" "$(BIN_DIR)" "$(PACKAGE_DIR)" '
+            '"$(OUTPUT_DIR)/packages/$(ARCH_PACKAGES)"\n'
+        )
+        for libc in ("musl", "glibc"):
+            with self.subTest(libc=libc):
+                actual = subprocess.check_output(
+                    ["make", "-s", "-f", "-", "paths",
+                     "CONFIG_TARGET_BOARD=x86", "CONFIG_TARGET_SUBTARGET=64",
+                     "CONFIG_TARGET_ARCH_PACKAGES=x86_64", "CONFIG_ARCH=x86_64",
+                     "CONFIG_BINARY_FOLDER=", "CONFIG_EXTERNAL_TOOLCHAIN=",
+                     f"CONFIG_LIBC={libc}",
+                     f"CONFIG_USE_MUSL={'y' if libc == 'musl' else ''}",
+                     f"CONFIG_USE_GLIBC={'y' if libc == 'glibc' else ''}"],
+                    input=makefile, text=True, cwd=source).splitlines()
+                target = publish.target_output_dir(source, libc)
+                self.assertEqual(actual, [str(target), str(target / "packages"),
+                                          str(source / "bin" / publish.ARCH_PACKAGES)])
 
 
 class FeedLockTests(unittest.TestCase):
@@ -83,12 +113,15 @@ class PublicationTests(unittest.TestCase):
         binary = root / "staging_dir/host/bin/apk"
         binary.parent.mkdir(parents=True)
         binary.symlink_to(Path(APK_BIN).resolve())
-        for relative in (publish.TARGET_PACKAGES, publish.ARCH_PACKAGES / "base",
-                         publish.ARCH_PACKAGES / "packages"):
-            feed = root / "bin" / relative
+        # Independent fixture: glibc changes the target directory only,
+        # not the generic feed directory or the published URL structure.
+        target = root / ("bin/targets/x86/64-glibc" if libc == "glibc"
+                         else "bin/targets/x86/64")
+        for feed in (target / "packages", root / "bin/packages/x86_64/base",
+                     root / "bin/packages/x86_64/packages"):
             feed.mkdir(parents=True)
             # Same APK filename (including legal ~), but variant-specific contents.
-            payload = self.root / f"payload-{libc}-{relative.name}"
+            payload = self.root / f"payload-{libc}-{feed.name}"
             payload.mkdir(exist_ok=True)
             (payload / "libc-marker").write_text(libc)
             pkg = feed / "test-2026.12.28~abcd-r1.apk"
@@ -101,7 +134,6 @@ class PublicationTests(unittest.TestCase):
                            check=True, capture_output=True)
             # Only approved artifact files must be copied, never this secret.
             (feed / "private-key.pem").write_bytes(self.private.read_bytes())
-        target = root / "bin/targets/x86/64"
         (target / IMAGE).write_text(f"firmware-{libc}")
         (target / "config.buildinfo").write_text(libc)
         (target / "sha256sums").write_text(f"{publish.digest(target / IMAGE)} *{IMAGE}\n")
@@ -112,7 +144,7 @@ class PublicationTests(unittest.TestCase):
         output = self.artifacts / f"apk-repository-{libc}"
         firmware = self.root / f"build-{libc}"
         publish.stage_pages(root, output, libc, URL, COMMIT, RUN)
-        publish.stage_firmware(root, firmware)
+        publish.stage_firmware(root, firmware, libc)
         (firmware / "firmware").rename(self.release_artifacts / f"openwrt-firmware-{libc}")
         return output
 
@@ -151,6 +183,35 @@ class PublicationTests(unittest.TestCase):
             self.assertEqual((output / f"{libc}-{IMAGE}").read_text(), f"firmware-{libc}")
             subprocess.run(["sha256sum", "-c", f"sha256sums-{libc}"], cwd=output,
                            check=True, capture_output=True)
+
+    def test_glibc_cli_uses_actual_target_and_ignores_musl_decoy(self):
+        root = self.make_source("glibc")
+        musl = self.make_source("musl")
+        shutil.copytree(musl / "bin/targets/x86/64", root / "bin/targets/x86/64")
+        pages = self.root / "glibc-pages"
+        firmware = self.root / "glibc-firmware"
+        subprocess.run([sys.executable, str(Path(publish.__file__).resolve()),
+                        "stage", str(root), str(firmware), str(pages),
+                        "glibc", URL, COMMIT, RUN], check=True, capture_output=True)
+        self.assertEqual((firmware / "firmware" / IMAGE).read_text(), "firmware-glibc")
+        package = "test-2026.12.28~abcd-r1.apk"
+        self.assertEqual((pages / publish.TARGET_PACKAGES / package).read_bytes(),
+                         (root / "bin/targets/x86/64-glibc/packages" / package).read_bytes())
+        self.assertNotEqual((pages / publish.TARGET_PACKAGES / package).read_bytes(),
+                            (root / "bin/targets/x86/64/packages" / package).read_bytes())
+        self.assertFalse((pages / "targets/x86/64-glibc").exists())
+
+    def test_missing_variant_target_does_not_fall_back(self):
+        for libc, actual, wrong in (("glibc", "64-glibc", "64"),
+                                    ("musl", "64", "64-glibc")):
+            with self.subTest(libc=libc):
+                root = self.make_source(libc)
+                target = root / "bin/targets/x86"
+                (target / actual).rename(target / wrong)
+                with self.assertRaisesRegex(ValueError, f"Missing {libc} target APK directory"):
+                    self.stage(libc, root)
+                with self.assertRaisesRegex(ValueError, f"Missing x86/64 {libc} firmware output"):
+                    publish.stage_firmware(root, self.root / f"missing-{libc}", libc)
 
     def test_wrong_libc(self):
         root = self.make_source("musl")

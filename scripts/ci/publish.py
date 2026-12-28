@@ -79,9 +79,18 @@ def freeze_feeds(source, output):
     output.write_text("\n".join(lines) + "\n")
 
 
-def stage_firmware(source, output):
-    target = source / "bin/targets/x86/64"
-    require(target.is_dir(), "Missing x86/64 firmware output")
+def target_output_dir(source, libc):
+    # rules.mk appends the libc suffix to BIN_DIR (the target directory),
+    # not OUTPUT_DIR. Shared feed packages still live under bin/packages.
+    require(libc in VARIANTS, f"Unexpected libc: {libc}")
+    subtarget = "64" if libc == "musl" else "64-glibc"
+    return source / "bin" / "targets" / "x86" / subtarget
+
+
+def stage_firmware(source, output, libc):
+    check_config(source, libc)
+    target = target_output_dir(source, libc)
+    require(target.is_dir(), f"Missing x86/64 {libc} firmware output: {target}")
     empty_dir(output)
     firmware = output / "firmware"
     info = output / "buildinfo"
@@ -113,8 +122,9 @@ def stage_pages(source, output, libc, site_url, commit, run_url):
     apk = source / "staging_dir/host/bin/apk"
     require(apk.is_file(), "Missing build host APK tool")
     package_root = source / "bin" / ARCH_PACKAGES
-    target_root = source / "bin" / TARGET_PACKAGES
-    require(package_root.is_dir() and target_root.is_dir(), "Missing APK feed directories")
+    target_root = target_output_dir(source, libc) / "packages"
+    require(package_root.is_dir(), f"Missing {libc} feed directory: {package_root}")
+    require(target_root.is_dir(), f"Missing {libc} target APK directory: {target_root}")
     candidates = [(TARGET_PACKAGES, target_root)]
     for feed in sorted(package_root.iterdir()):
         if feed.is_dir():
@@ -286,7 +296,7 @@ def main():
         elif args.command == "stage":
             source = args.source.resolve()
             stage_pages(source, args.pages, args.libc, args.site_url, args.source_commit, args.run_url)
-            stage_firmware(source, args.firmware)
+            stage_firmware(source, args.firmware, args.libc)
         elif args.command == "combine-pages":
             combine_pages(args.artifacts, args.output)
         else:
