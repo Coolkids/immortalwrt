@@ -17,23 +17,21 @@ permissions:
 jobs:
   upload_release:
     name: Upload OpenWrt Release Firmware
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag }}
 
-      - name: Set workspace
-        run: |
-          mkdir -p firmware
-
-      - name: Download firmware artifact
+      - name: Download both firmware artifacts
         uses: actions/download-artifact@v8
         with:
+          pattern: openwrt-firmware-*
           path: artifacts
 
-      - name: Rename Firmware
-        run: |          
-          mv artifacts/openwrt-firmware/* "firmware/"
+      - name: Prepare variant-specific release assets and checksums
+        run: python3 scripts/ci/publish.py combine-release artifacts firmware
 
       - name: Upload release asset
         uses: softprops/action-gh-release@v3
@@ -41,10 +39,14 @@ jobs:
           token: ${{ secrets.release_token }}
           files: firmware/*
           overwrite_files: true
+          fail_on_unmatched_files: true
           name: ${{ inputs.tag }}
           tag_name: ${{ inputs.tag }}
           body: |
-            release ${{ inputs.tag }}
+            Release ${{ inputs.tag }} — x86_64 musl and glibc.
+            Choose firmware and APKs matching your C library; never mix packages.
+            Check each firmware with sha256sums-musl or sha256sums-glibc.
+            APK repositories: https://coolkids.github.io/immortalwrt/
   
       - name: Delete releases and workflows runs
         uses: ophub/delete-releases-workflows@main
@@ -54,5 +56,3 @@ jobs:
           delete_workflows: true
           workflows_keep_day: 10
           gh_token: ${{ secrets.release_token }}
-
-

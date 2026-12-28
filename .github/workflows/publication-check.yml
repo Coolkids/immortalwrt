@@ -1,0 +1,28 @@
+name: Dual libc publication checks
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/**'
+      - 'scripts/ci/**'
+      - 'configs/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test firmware and APK publication without building firmware
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      # Only this small test uses Alpine to obtain a real apk-tools v3.
+      # Firmware builds themselves run natively on Ubuntu.
+      - name: Verify variant isolation, signing and release checksums
+        run: |
+          docker run --rm -v "$GITHUB_WORKSPACE:/workspace:ro" -w /workspace alpine:3.24 \
+            sh -ec 'apk add --no-cache python3 openssl
+              apk --version
+              PYTHONDONTWRITEBYTECODE=1 APK_BIN=/sbin/apk python3 -m unittest discover -s scripts/ci -v'

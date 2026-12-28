@@ -13,12 +13,45 @@ on:
         type: string
 
 jobs:
-  build:
-    name: Build x86_64 OpenWrt Firmware
-    runs-on: ubuntu-24.04
+  prepare:
+    name: Resolve source and feeds once
+    runs-on: ubuntu-26.04
     permissions:
       contents: read
       pages: read
+    outputs:
+      sha: ${{ steps.source.outputs.sha }}
+      pages_url: ${{ steps.pages.outputs.base_url }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+      - name: Record source commit
+        id: source
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Configure GitHub Pages
+        id: pages
+        uses: actions/configure-pages@v6
+      - name: Pin feed revisions for both builds
+        run: python3 scripts/ci/publish.py freeze-feeds feeds.conf.default locked-feeds/feeds.conf
+      - uses: actions/upload-artifact@v7
+        with:
+          name: openwrt-locked-feeds
+          path: locked-feeds/feeds.conf
+          if-no-files-found: error
+          retention-days: 3
+
+  build:
+    name: Build x86_64 (${{ matrix.libc }})
+    needs: prepare
+    runs-on: ubuntu-26.04
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        libc: [musl, glibc]
+    permissions:
+      contents: read
 
     steps:
       - name: Maximize build space
@@ -27,7 +60,7 @@ jobs:
           swap-size-mb: 1024
           temp-reserve-mb: 100
           root-reserve-mb: 1024
-          
+
       - name: Free disk space
         uses: jlumbroso/free-disk-space@main
         with:
@@ -42,15 +75,11 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.ref }}
+          ref: ${{ needs.prepare.outputs.sha }}
 
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-
-      - name: Configure GitHub Pages
-        id: pages
-        uses: actions/configure-pages@v6
 
       - name: Install build dependencies
         env:
@@ -83,49 +112,66 @@ jobs:
           echo "==================== Disk Info ===================="
           df -hT
 
+      - name: Download pinned feeds
+        uses: actions/download-artifact@v8
+        with:
+          name: openwrt-locked-feeds
+          path: locked-feeds
       - name: Update feeds
-        run: ./tool.sh feed
+        run: |
+          cp locked-feeds/feeds.conf feeds.conf
+          ./tool.sh feed
 
       - name: Generate build configuration
         run: |
           set -euo pipefail
           rm -f .config .config.old
-          cp configs/full_musl_config .config
+          cp "configs/full_${{ matrix.libc }}_config" .config
           mkdir -p .ccache
 
+          sed -i -E '/^(CONFIG_(DEVEL|CCACHE|CCACHE_DIR)=|# CONFIG_(DEVEL|CCACHE) is not set)/d' .config
           echo 'CONFIG_DEVEL=y' >> .config
           echo 'CONFIG_CCACHE=y' >> .config
-          echo "CONFIG_CCACHE_DIR=/home/runner/work/immortalwrt/immortalwrt/.ccache" >> .config
+          echo "CONFIG_CCACHE_DIR=\"$GITHUB_WORKSPACE/.ccache\"" >> .config
 
-          
+
           ccache --max-size 5G
-          ccache --set-config cache_dir=/home/runner/work/immortalwrt/immortalwrt/.ccache
+          ccache --set-config "cache_dir=$GITHUB_WORKSPACE/.ccache"
           ccache --set-config compression=true
           ccache --set-config compression_level=3
 
           make defconfig
+          python3 scripts/ci/publish.py check-config . "${{ matrix.libc }}"
 
       - name: Download build packages
         run: |
           make download -j8
-          df -h  
+          df -h
 
       - name: Restore ccache
         uses: actions/cache/restore@v6
         with:
-          path: /home/runner/work/immortalwrt/immortalwrt/.ccache
-          key: openwrt-ccache-${{ runner.os }}-${{ github.run_id }}
+          path: ${{ github.workspace }}/.ccache
+          key: openwrt-ccache-ubuntu26.04-${{ matrix.libc }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
-            openwrt-ccache-${{ runner.os }}-
-            ccache-${{ runner.os }}-musl-full-
+            openwrt-ccache-ubuntu26.04-${{ matrix.libc }}-
 
-      - name: Restore APK signing key
+      - name: Restore and verify APK signing key
+        env:
+          APK_SIGNING_KEY: ${{ secrets.apk_signing_key }}
+          APK_SIGNING_PUBKEY: ${{ secrets.apk_signing_pubkey }}
         run: |
-          echo "${{ secrets.apk_signing_key }}" > \
-            private-key.pem
-          echo "${{ secrets.apk_signing_pubkey }}" > \
-            public-key.pem
-                
+          set -euo pipefail
+          umask 077
+          test -n "$APK_SIGNING_KEY"
+          test -n "$APK_SIGNING_PUBKEY"
+          printf '%s\n' "$APK_SIGNING_KEY" > private-key.pem
+          printf '%s\n' "$APK_SIGNING_PUBKEY" > public-key.pem
+          chmod 644 public-key.pem
+          private_hash=$(openssl pkey -in private-key.pem -pubout -outform DER | sha256sum)
+          public_hash=$(openssl pkey -pubin -in public-key.pem -pubout -outform DER | sha256sum)
+          test "$private_hash" = "$public_hash"
+
       - name: Compile firmware
         run: |
           make -j$(nproc) || make -j1 V=s
@@ -133,75 +179,69 @@ jobs:
       - name: Save ccache
         uses: actions/cache/save@v6
         with:
-          path: /home/runner/work/immortalwrt/immortalwrt/.ccache
-          key: openwrt-ccache-${{ runner.os }}-${{ github.run_id }}
+          path: ${{ github.workspace }}/.ccache
+          key: openwrt-ccache-ubuntu26.04-${{ matrix.libc }}-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Show ccache statistics
         run: |
           ccache -s -v
 
-      - name: Prepare firmware artifacts
-        run: |
-          set -euo pipefail
-          mkdir -p artifact/firmware artifact/buildinfo
-          find bin/targets -type f -name 'immortalwrt-*' ! -name '*.manifest' \
-            -exec cp -t artifact/firmware {} +
-          find bin/targets -type f -name sha256sums \
-            -exec cp -t artifact/firmware {} +
-          find bin/targets -type f \( -name '*.buildinfo' -o -name '*.manifest' \) \
-            -exec cp -t artifact/buildinfo {} +
-
-      - name: Prepare APK repository
+      - name: Stage firmware and signed APK feeds
         env:
-          PAGES_URL: ${{ steps.pages.outputs.base_url }}
+          PAGES_URL: ${{ needs.prepare.outputs.pages_url }}
+          SOURCE_SHA: ${{ needs.prepare.outputs.sha }}
+          LIBC: ${{ matrix.libc }}
         run: |
-          set -euo pipefail
-          PAGES_DIR="${RUNNER_TEMP}/apk-repository"
-          mkdir -p \
-            "$PAGES_DIR/targets/x86/64" \
-            "$PAGES_DIR/packages"
-
-          cp -a bin/targets/x86/64/packages "$PAGES_DIR/targets/x86/64/"
-          cp -a bin/packages/x86_64 "$PAGES_DIR/packages/"
-          
-          while IFS= read -r index; do
-            printf '%s/%s\n' "${PAGES_URL%/}" "$index"
-          done < <(find "$PAGES_DIR" -type f -name packages.adb -printf '%P\n' | sort) \
-            > "$PAGES_DIR/repositories.list"
-
-          {
-            printf '%s\n' '<!doctype html>' '<meta charset="utf-8">'
-            printf '%s\n' '<title>ImmortalWrt APK Repository</title>' '<h1>ImmortalWrt APK Repository</h1>'
-            printf '%s\n' '<p><a href="repositories.list">repositories.list</a></p>' '<ul>'
-            while IFS= read -r url; do
-              printf '<li><a href="%s"><code>%s</code></a></li>\n' "$url" "$url"
-            done < "$PAGES_DIR/repositories.list"
-            printf '%s\n' '</ul>'
-          } > "$PAGES_DIR/index.html"
+          python3 scripts/ci/publish.py stage . artifact "$RUNNER_TEMP/apk-repository" \
+            "$LIBC" "$PAGES_URL" "$SOURCE_SHA" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
 
       - name: Upload build information
         uses: actions/upload-artifact@v7
         with:
-          name: openwrt-buildinfo
+          name: openwrt-buildinfo-${{ matrix.libc }}
           path: artifact/buildinfo/
           if-no-files-found: error
 
       - name: Upload firmware
         uses: actions/upload-artifact@v7
         with:
-          name: openwrt-firmware
+          name: openwrt-firmware-${{ matrix.libc }}
           path: artifact/firmware/
           if-no-files-found: error
 
+      - name: Upload variant APK repository
+        uses: actions/upload-artifact@v7
+        with:
+          name: apk-repository-${{ matrix.libc }}
+          path: ${{ runner.temp }}/apk-repository
+          if-no-files-found: error
+          retention-days: 3
+
+  assemble_pages:
+    name: Assemble musl and glibc APK repositories
+    needs: [prepare, build]
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: apk-repository-*
+          path: artifacts
+      - name: Assemble both versions into a single Pages deployment
+        run: python3 scripts/ci/publish.py combine-pages artifacts site
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v5
         with:
-          path: ${{ runner.temp }}/apk-repository
+          path: site
 
   deploy_pages:
-    name: Deploy APK repository to GitHub Pages
-    needs: build
-    runs-on: ubuntu-latest
+    name: Deploy dual APK repositories to GitHub Pages
+    needs: assemble_pages
+    runs-on: ubuntu-26.04
     permissions:
       pages: write
       id-token: write
@@ -211,7 +251,6 @@ jobs:
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
-
     steps:
       - name: Deploy to GitHub Pages
         id: deployment
