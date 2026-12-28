@@ -1,6 +1,6 @@
 <img src="https://avatars.githubusercontent.com/u/53193414?s=200&v=4" alt="logo" width="200" height="200" align="right">
 
-# Project ImmortalWrt [![OpenWrt Build Status](https://github.com/Coolkids/immortalwrt/actions/workflows/openwrt_build.yml/badge.svg)](https://github.com/Coolkids/immortalwrt/actions/workflows/openwrt_build.yml)
+# Project ImmortalWrt [![OpenWrt Build Status](https://github.com/Coolkids/immortalwrt/actions/workflows/dev.yml/badge.svg)](https://github.com/Coolkids/immortalwrt/actions/workflows/dev.yml)
 
 ImmortalWrt is a fork of [OpenWrt](https://openwrt.org), with more packages ported, more devices supported, default optimized profiles and localization modifications for mainland China users.<br/>
 Compared to upstream, we allow to use (non-upstreamable) modifications/hacks to provide better feature/performance/support.
@@ -13,6 +13,36 @@ Built firmware images are available for many architectures and come with a packa
 - [ImmortalWrt Firmware Selector](https://firmware-selector.immortalwrt.org/)
 
 If your device is supported, please follow the **Info** link to see install instructions or consult the support resources listed below.
+
+## Coolkids x86_64 builds
+
+GitHub Actions runs two independent native builds on Ubuntu 26.04 from the **same source
+commit and locked feed revisions**:
+
+| C library | Configuration | Release filename prefix | APK repository |
+| --- | --- | --- | --- |
+| musl | `configs/full_musl_config` | `musl-` | [musl](https://coolkids.github.io/immortalwrt/musl/) |
+| glibc | `configs/full_glibc_config` | `glibc-` | [glibc](https://coolkids.github.io/immortalwrt/glibc/) |
+
+[Releases](https://github.com/Coolkids/immortalwrt/releases) contain both firmware variants
+under one tag, with separate `sha256sums-musl` and `sha256sums-glibc` files.
+Run `sha256sum -c sha256sums-musl` or `sha256sum -c sha256sums-glibc` alongside
+the downloaded images for that variant.
+
+**musl and glibc firmware and APKs must not be mixed.** Even with the same CPU
+architecture and package version, the C library ABI is different. Choose the matching
+repository (and signing public key) from [the Pages homepage](https://coolkids.github.io/immortalwrt/).
+Existing unprefixed musl feed URLs remain compatible; new configurations should use
+`/musl/repositories.list` or `/glibc/repositories.list`, never both.
+The suggested lists leave the base and target/kernel feeds commented out. Use them
+only for the matching full firmware build if needed; generally update non-system
+packages individually rather than running a broad upgrade.
+
+Both builds must succeed before a single Pages deployment containing both versions
+is published. Each build has an independent compiler cache and its own firmware,
+build-info and APK artifacts; no caches or package output are shared between libc
+implementations. Snapshot pushes/manual dispatch and scheduled/tag releases all use
+the same matrix build workflow.
 
 ## Development
 To build your own firmware you need a GNU/Linux, BSD or macOS system (case sensitive filesystem required). Cygwin is unsupported because of the lack of a case sensitive file system.<br/>
